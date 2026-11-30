@@ -1,5 +1,5 @@
-import { PluginSettingTab, type SettingDefinitionItem } from 'obsidian';
-import { sponsorsSettingItems } from './license/github-obsidian';
+import { PluginSettingTab, type SettingDefinitionItem, type Setting } from 'obsidian';
+import { sponsorsSettingItems, proNoticeKind, renderProValueCard } from './license/github-obsidian';
 import { validFormat, type NamedFormat } from './join';
 import { PRO_UI } from './pro';
 import type PdfQuoteJoinPlugin from './main';
@@ -30,7 +30,7 @@ export class PdfQuoteJoinSettingTab extends PluginSettingTab {
 		return [
 			{ name: 'Callout format', desc: 'Select two complete adjacent callouts. Headers must contain local PDF wiki page links. Types and colors must match.' },
 			{ name: 'Named formats (Pro)', desc: 'Save a header and a source line. Choose a format in the preview.', render: (setting) => { setting.addButton((button) => button.setButtonText('Manage formats').onClick(() => this.plugin.openFormats())); } },
-			...(this.plugin.pro ? sponsorsSettingItems(this.plugin.pro, PRO_UI) : []),
+			{ name: 'Pro catalog value', visible: () => !this.plugin.pro || proNoticeKind(this.plugin.pro) === 'pitch', render: (setting: Setting) => { setting.settingEl.empty(); renderProValueCard(setting.settingEl, { pluginId: 'pdf-quote-join', surface: 'settings', detail: PRO_UI.proSummary }); } }, ...(this.plugin.pro ? sponsorsSettingItems(this.plugin.pro, PRO_UI) : []),
 		];
 	}
 }
