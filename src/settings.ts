@@ -8,7 +8,7 @@ import { helloSettingItems } from './hello/settings';
 export interface PdfQuoteJoinSettings { formats: NamedFormat[] }
 export const DEFAULT_SETTINGS: PdfQuoteJoinSettings = { formats: [] };
 export function normalizeSettings(saved: unknown): PdfQuoteJoinSettings {
-	if (!saved || typeof saved !== 'object') return { formats: [] };
+	if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return { formats: [] };
 	const data = saved as { formats?: unknown };
 	const formats: NamedFormat[] = [];
 	if (Array.isArray(data.formats)) {

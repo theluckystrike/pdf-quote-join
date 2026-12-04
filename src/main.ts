@@ -38,7 +38,11 @@ export default class PdfQuoteJoinPlugin extends Plugin {
 
 	onunload(): void {
 		this.unloaded = true;
-		for (const modal of [...this.modals]) modal.close();
+		for (const modal of [...this.modals]) {
+			try { modal.close(); } catch { /* ignore modal cleanup error on unload */ }
+		}
+		this.modals.clear();
+		this.pro = null;
 		resetPro();
 	}
 
@@ -46,8 +50,10 @@ export default class PdfQuoteJoinPlugin extends Plugin {
 	async saveSettings(): Promise<void> { await this.saveData(this.settings); }
 
 	resolver(sourcePath: string): Resolver {
+		const base = typeof sourcePath === 'string' ? sourcePath : '';
 		return (path) => {
-			const file = this.app.metadataCache.getFirstLinkpathDest(path, sourcePath);
+			if (typeof path !== 'string' || !path) return null;
+			const file = this.app.metadataCache.getFirstLinkpathDest(path, base);
 			return file?.extension.toLowerCase() === 'pdf' ? file.path : null;
 		};
 	}

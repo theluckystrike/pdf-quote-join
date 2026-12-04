@@ -3,7 +3,7 @@ import { App } from 'obsidian-test-mocks/obsidian';
 import PdfQuoteJoinPlugin from '../src/main';
 import { DEFAULT_SETTINGS, normalizeSettings } from '../src/settings';
 import { bindPro, isPro, resetPro, SPONSORS } from '../src/pro';
-import { findPairs, validFormat } from '../src/join';
+import { findPairs, joinCallouts, joinWithPaths, previewIsCurrent, rangeIsSafe, validFormat } from '../src/join';
 import manifest from '../manifest.json';
 import type { Preview } from '../src/modals';
 
@@ -48,4 +48,65 @@ describe('scan and format safety', () => {
 	it('skips mixed PDFs and intervening prose', () => { expect(findPairs(text.replace('page=2','page=2').replace('A.pdf#page=2','B.pdf#page=2'),(p)=>p)).toEqual([]); expect(findPairs(text.replace('\n\n','\n\nComment\n\n'),(p)=>p)).toEqual([]); });
 	it('drops invalid settings and duplicates', () => { expect(normalizeSettings(null)).toEqual(DEFAULT_SETTINGS); expect(normalizeSettings({formats:[{},format,format]})).toEqual({formats:[format]}); });
 	it('requires one links placeholder and single-line fields', () => { expect(validFormat(format)).toBe(true); expect(validFormat({...format,source:'No sources'})).toBe(false); expect(validFormat({...format,source:'{links} {links}'})).toBe(false); expect(validFormat({...format,header:'Title\n> altered'})).toBe(false); });
+});
+
+describe('defensive edge cases', () => {
+	it('handles null, undefined, empty, and NaN inputs across core helpers', () => {
+		expect(joinCallouts(null as never, (p) => p)).toEqual({ ok: false, error: 'Select exactly two complete adjacent PDF callouts.' });
+		expect(joinCallouts(text, null as never)).toEqual({ ok: false, error: 'Select exactly two complete adjacent PDF callouts.' });
+		expect(findPairs(null as never, (p) => p)).toEqual([]);
+		expect(findPairs('', (p) => p)).toEqual([]);
+		expect(findPairs(text, null as never)).toEqual([]);
+		expect(rangeIsSafe(null as never, 0, 5)).toBe(false);
+		expect(rangeIsSafe(text, Number.NaN, text.length)).toBe(false);
+		expect(rangeIsSafe(text, 0, Number.NaN)).toBe(false);
+		expect(previewIsCurrent(null as never, text, 'note.md', 'note.md')).toBe(false);
+		expect(joinWithPaths(text, null as never)).toEqual({ ok: false, error: 'Use one local PDF.' });
+		expect(normalizeSettings([] as never)).toEqual(DEFAULT_SETTINGS);
+	});
+
+	it('handles CRLF adjacent callouts in findPairs, rangeIsSafe, and joinCallouts', () => {
+		const crlfChain = '> [!pdf] [[A.pdf#page=1|p1]]\r\n> First.\r\n> [!pdf] [[A.pdf#page=2|p2]]\r\n> Second.\r\n> [!pdf] [[A.pdf#page=3|p3]]\r\n> Third.\r\n';
+		const pairs = findPairs(crlfChain, (p) => p);
+		expect(pairs).toHaveLength(2);
+		expect(rangeIsSafe(crlfChain, pairs[0]!.from, pairs[0]!.to)).toBe(true);
+		expect(pairs[0]!.result.text).toBe('> [!pdf] [[A.pdf#page=1|p1]] [[A.pdf#page=2|p2]]\r\n> First.\r\n>\r\n> Second.');
+	});
+
+	it('handles UTF-8 BOM and standalone CR line endings in joinCallouts and findPairs', () => {
+		const bomInput = '\uFEFF' + text;
+		const joined = joinCallouts(bomInput, (p) => p);
+		expect(joined.ok).toBe(true);
+		expect(findPairs(bomInput, (p) => p)).toHaveLength(1);
+		const crInput = text.replace(/\n/g, '\r');
+		const crJoined = joinCallouts(crInput, (p) => p);
+		expect(crJoined.ok).toBe(true);
+		if (crJoined.ok) expect(crJoined.text).toContain('\r> First.\r>\r> Second.');
+	});
+
+	it('distinguishes BOM-prefixed frontmatter from an unclosed horizontal rule', () => {
+		const bomFrontmatter = '\uFEFF---\r\ntitle: Study\r\n---\r\n\r\n' + text.replace(/\n/g, '\r\n');
+		expect(findPairs(bomFrontmatter, (p) => p)).toHaveLength(1);
+		const unclosedRule = '---\n\n' + text;
+		expect(findPairs(unclosedRule, (p) => p)).toHaveLength(1);
+	});
+
+	it('rejects Windows drive and backslash PDF paths in callout headers', () => {
+		const winPath = '> [!pdf] [[C:\\docs\\A.pdf#page=1]]\n> First.\n\n> [!pdf] [[C:\\docs\\A.pdf#page=2]]\n> Second.';
+		expect(joinCallouts(winPath, (p) => p)).toEqual({ ok: false, error: 'Use one local PDF.' });
+	});
+
+	it('hardens onunload cleanup when a modal close throws', () => {
+		const { plugin } = setup();
+		plugin.pro = { isPro: () => true } as never;
+		const throwingClose = vi.fn(() => { throw new Error('close failed'); });
+		const normalClose = vi.fn();
+		plugin.modals.add({ close: throwingClose } as never);
+		plugin.modals.add({ close: normalClose } as never);
+		expect(() => plugin.onunload()).not.toThrow();
+		expect(throwingClose).toHaveBeenCalledTimes(1);
+		expect(normalClose).toHaveBeenCalledTimes(1);
+		expect(plugin.modals.size).toBe(0);
+		expect(plugin.pro).toBeNull();
+	});
 });
